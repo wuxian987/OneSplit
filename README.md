@@ -4,6 +4,8 @@
 
 OneSplit is an offline Android expense splitter. Record who paid and who participated, then settle the group with the fewest transfers for up to 16 nonzero balances.
 
+**欢迎免费使用、修改和分享。** 当前主分支禁止利用软件或修改版牟利，包括倒卖安装包、植入广告赚取收入和包装成收费服务。社团、同学或同事按实际费用分账均可免费使用。[完整许可](LICENSE)
+
 ## 安装
 
 从 Releases 下载正式签名 APK 和同版本的 SHA256SUMS。核对校验值后在 Android 8.0 或更高版本的手机上打开 APK，按系统提示允许当前文件来源安装。使用较旧设备时，请将 Android 系统 WebView 更新至 105 或更高版本。在已保存账本的手机上升级时，直接安装同一签名的新版本。[下载 Android 1.0.0](https://github.com/wuxian987/OneSplit/releases/download/v1.0.0/OneSplit-1.0.0-release.apk) · [所有版本及校验文件](https://github.com/wuxian987/OneSplit/releases)
@@ -30,4 +32,4 @@ OneSplit is an offline Android expense splitter. Record who paid and who partici
 
 ## 开发、许可与反馈
 
-开发者可按本地指南运行测试、构建及验证 APK。反馈请在本仓库 Issues 提供应用版本与复现步骤。当前主分支源码公开，仅授权非商业使用。个人和同学之间按实际消费分账可免费使用。已发布的 v1.0.0 仍按其 [原 MIT 许可](docs/ONESPLIT-1.0.0-LICENSE.txt) 使用。示例使用匿名数据。[构建指南](BUILD_GUIDE.md) · [测试记录](TEST_REPORT.md) · [隐私说明](PRIVACY.md) · [非商业使用许可](LICENSE) · [发布指南](RELEASE_GUIDE.md)
+开发者可按本地指南运行测试、构建及验证 APK。反馈请在本仓库 Issues 提供应用版本与复现步骤。已发布的 v1.0.0 仍按其 [原 MIT 许可](docs/ONESPLIT-1.0.0-LICENSE.txt) 使用。示例使用匿名数据。[构建指南](BUILD_GUIDE.md) · [测试记录](TEST_REPORT.md) · [隐私说明](PRIVACY.md) · [发布指南](RELEASE_GUIDE.md)
