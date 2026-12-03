@@ -1,0 +1,93 @@
+name: Android
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish this signed and tested version tag to GitHub Releases'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: python3 scripts/check_source.py
+      - run: node --test tests/*.test.mjs
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: python3 scripts/build_android.py --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OneSplit-debug
+          path: build/*-debug.apk
+          if-no-files-found: error
+          retention-days: 5
+
+  release-build:
+    if: github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile the tagged release without distributing signing keys
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          python3 scripts/build_android.py --unsigned-release
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.publish
+    needs: release-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment: github-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify local signature and publish the approved draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          apk="OneSplit-$version-release.apk"
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release download "$GITHUB_REF_NAME" --pattern "$apk" --dir "$RUNNER_TEMP"
+          python3 scripts/verify_release.py "$RUNNER_TEMP/$apk" --cert "$(cat docs/release-cert.sha256)"
+          (cd "$RUNNER_TEMP" && sha256sum "$apk" > SHA256SUMS)
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/SHA256SUMS" --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false

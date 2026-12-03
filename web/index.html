@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f5ec">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>一块分账</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"><main class="shell"><h1>一块分账</h1><p>正在读取本机账本…</p></main></div>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <div id="message" role="status" aria-live="polite"></div>
+  <script src="boot.js"></script>
+</body>
+</html>

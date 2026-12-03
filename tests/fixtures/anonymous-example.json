@@ -1,0 +1,7 @@
+[
+  {"bill_id":"demo0","date":"2026-11-15","amount":180,"payer":"C","participants":["A","B","C","D"],"category":"娱乐","note":""},
+  {"bill_id":"demo1","date":"2026-11-16","amount":680,"payer":"A","participants":["A","B","C","D"],"category":"餐饮","note":""},
+  {"bill_id":"demo2","date":"2026-11-17","amount":360,"payer":"B","participants":["A","B","C","D"],"category":"餐饮","note":""},
+  {"bill_id":"demo3","date":"2026-11-18","amount":34,"payer":"A","participants":["A","C"],"category":"交通","note":""},
+  {"bill_id":"demo4","date":"2026-11-19","amount":67,"payer":"A","participants":["A","D"],"category":"学习","note":""}
+]
