@@ -1,28 +1,11 @@
 // Run against the actual shipped web assets. All test data is created in an isolated browser context.
 import assert from 'node:assert/strict'
-import http from 'node:http'
-import { readFile, mkdir } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createRequire } from 'node:module'
+import {chromium,serveApp} from './ui-harness.mjs'
 
-const require=createRequire(import.meta.url)
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
-const root=fileURLToPath(new URL('../web/',import.meta.url))
 const screenshots=process.argv[2]
-const server=http.createServer(async(req,res)=>{
-  const url=new URL(req.url,'http://localhost')
-  const name=decodeURIComponent(url.pathname).slice(1)||'index.html'
-  const target=path.resolve(root,name)
-  if(!target.startsWith(path.resolve(root)+path.sep)){res.writeHead(404);res.end();return}
-  try {
-    const data=await readFile(target)
-    const contentType={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml'}[path.extname(name)]||'application/octet-stream'
-    res.writeHead(200,{'Content-Type':contentType});res.end(data)
-  } catch {res.writeHead(404);res.end()}
-})
-await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
-const base='http://127.0.0.1:'+server.address().port
+const {base,close}=await serveApp()
 let browser
 try {
   browser=await chromium.launch({headless:true,executablePath:process.env.QA_BROWSER||undefined})
@@ -176,4 +159,4 @@ try {
   await legacy.close()
   assert.deepEqual(errors,[])
   console.log('UI regression passed: five bills, 3 transfers, copy, PNG, backup, conflicts, persistence, 64 members, paginated posters, removal, stale workers, old-WebView notice, 320px / 150% layout.')
-} finally {await browser?.close();await new Promise(resolve=>server.close(resolve))}
+} finally {await browser?.close();await close()}
