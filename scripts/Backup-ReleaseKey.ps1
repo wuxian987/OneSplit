@@ -3,13 +3,15 @@
 param(
     [Parameter(Mandatory)][string]$BackupPath,
     [switch]$Restore,
-    [Security.SecureString]$BackupPassword
+    [Security.SecureString]$BackupPassword,
+    [string]$SigningDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OneSplit/Signing')
 )
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) + [IO.Path]::DirectorySeparatorChar
 $target = [IO.Path]::GetFullPath($BackupPath)
 if ($target.StartsWith($project, [StringComparison]::OrdinalIgnoreCase)) { throw 'Choose a private backup location outside the source repository.' }
-$folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OneSplit/Signing'
+$folder = [IO.Path]::GetFullPath($SigningDirectory)
+if (($folder + [IO.Path]::DirectorySeparatorChar).StartsWith($project, [StringComparison]::OrdinalIgnoreCase)) { throw 'Choose a signing location outside the source repository.' }
 $key = Join-Path $folder 'onesplit-release.p12'
 $protected = Join-Path $folder 'password.dpapi'
 $keytool = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin/keytool.exe' } else { 'keytool.exe' }
