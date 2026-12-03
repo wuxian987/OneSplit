@@ -42,11 +42,10 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  sign:
+  release-build:
     if: github.ref_type == 'tag'
     needs: verify
     runs-on: ubuntu-latest
-    environment: android-signing
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,50 +55,39 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Build and verify tagged release
-        env:
-          ONESPLIT_KEYSTORE_BASE64: ${{ secrets.ONESPLIT_KEYSTORE_BASE64 }}
-          ONESPLIT_KEY_ALIAS: ${{ secrets.ONESPLIT_KEY_ALIAS }}
-          ONESPLIT_STORE_PASSWORD: ${{ secrets.ONESPLIT_STORE_PASSWORD }}
-          ONESPLIT_KEY_PASSWORD: ${{ secrets.ONESPLIT_KEY_PASSWORD }}
-          EXPECTED_CERT_SHA256: ${{ vars.ONESPLIT_CERT_SHA256 }}
+      - name: Compile the tagged release without distributing signing keys
         run: |
           set -euo pipefail
-          umask 077
           version=$(node -p 'require("./package.json").version')
           test "$GITHUB_REF_NAME" = "v$version"
-          export ONESPLIT_KEYSTORE="$RUNNER_TEMP/onesplit-release.p12"
-          trap 'rm -f "$ONESPLIT_KEYSTORE"' EXIT
-          printf '%s' "$ONESPLIT_KEYSTORE_BASE64" | base64 --decode > "$ONESPLIT_KEYSTORE"
-          python3 scripts/build_android.py --release
-          python3 scripts/verify_release.py "build/OneSplit-$version-release.apk" --cert "$EXPECTED_CERT_SHA256"
-          cd build
-          apk="OneSplit-$version-release.apk"
-          sha256sum "$apk" > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signed-release
-          path: |
-            build/*-release.apk
-            build/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
+          python3 scripts/build_android.py --unsigned-release
 
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.publish
-    needs: sign
+    needs: release-build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     environment: github-release
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: signed-release
-      - name: Publish approved APK
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify local signature and publish the approved draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sha256sum --check SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --verify-tag --repo "$GITHUB_REPOSITORY" --generate-notes
+          version=$(node -p 'require("./package.json").version')
+          apk="OneSplit-$version-release.apk"
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release download "$GITHUB_REF_NAME" --pattern "$apk" --dir "$RUNNER_TEMP"
+          python3 scripts/verify_release.py "$RUNNER_TEMP/$apk" --cert "$(cat docs/release-cert.sha256)"
+          (cd "$RUNNER_TEMP" && sha256sum "$apk" > SHA256SUMS)
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/SHA256SUMS" --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false

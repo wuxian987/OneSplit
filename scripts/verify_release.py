@@ -42,7 +42,7 @@ def main():
     require(re.search(r"Verified using v[23] scheme[^\n]*: true", signing), "Missing modern APK signature")
     badging = checked(bt / ("aapt2"+exe), "dump", "badging", options.apk)
     require("name='app.onesplit.offline'" in badging and f"versionName='{version}'" in badging, "Package/version mismatch")
-    require("sdkVersion:'26'" in badging and "targetSdkVersion:'35'" in badging, "Unexpected Android SDK levels")
+    require(re.search(r"^(?:minSdkVersion|sdkVersion):'26'$", badging, re.M) and "targetSdkVersion:'35'" in badging, "Unexpected Android SDK levels")
     require("application-debuggable" not in badging and "uses-permission" not in badging, "Debuggable or requests permissions")
     checked(bt / ("zipalign"+exe), "-c", "4", options.apk)
     with zipfile.ZipFile(options.apk) as archive:

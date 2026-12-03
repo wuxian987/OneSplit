@@ -17,6 +17,6 @@ keytool -list -v -keystore OneSplit-release.p12
 
 ## GitHub Actions 和 Releases
 
-提交代码后运行静态检查、单元测试、历史对照回归和 Android 调试构建。推送与版本一致的 `vX.Y.Z` 标签后运行正式签名构建。首次配置 `android-signing` environment 时，将构建所需的私钥库放入加密 secret `ONESPLIT_KEYSTORE_BASE64`，再设置别名、库口令和密钥口令（同构建指南中的变量名），将可信签名证书的 SHA-256 指纹存入变量 `ONESPLIT_CERT_SHA256`，使用不带分隔符的十六进制。Base64 仅用于传输二进制。在环境保护规则中限制可读取凭据的版本标签。
+提交及外部分支的合并请求会触发静态检查、单元测试、历史回归和 Android 调试构建。版本标签会额外触发正式模式编译。维护者在自己的设备用稳定私钥签名，公开证书指纹保存在 docs/release-cert.sha256。
 
-经主办者授权后，在 Actions 中选择对应标签，手动运行 Android 工作流并勾选发布。工作流通过 `github-release` 环境发布 APK 及 SHA256SUMS，可为该环境设置审批人。推送前检查本地暂存文件、历史和截图。首次公开时同时核对分发地区的适用要求。[分发适用范围](docs/RELEASE_COMPLIANCE.md) [GitHub 工作流触发](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+经主办者授权后，推送与版本号匹配的标签并创建草稿 Release，向草稿上传本地签好的 APK。可以在 Actions 中选择同一标签并勾选发布，工作流会核验签名、公钥指纹、APK 权限和内置网页内容，生成 SHA256SUMS，再将草稿设为公开。可为 github-release 环境设置审批人。也可在同样的本地验证通过后由维护者发布签名 APK 和校验文件。创建公开仓库、推送和发布之前，应检查提交历史、截图和依赖的公开分发权。[分发说明](docs/RELEASE_COMPLIANCE.md) [GitHub 工作流触发](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
