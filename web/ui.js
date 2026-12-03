@@ -498,8 +498,10 @@ async function redraw(scroll=false) {
   } catch(err){
     paint([title('暂时无法打开'),hint(errorMessage(err)),group(button('重试',()=>redraw()),button('回到活动首页',()=>replace('home')))])
   }
-  if(scroll && phase===epoch)main.querySelector('h1')?.focus({preventScroll:true})
-  document.title=(main.querySelector('h1')?.textContent||'一块分账')+' · 一块分账'
+  if(phase!==epoch)return
+  if(scroll)main.querySelector('h1')?.focus({preventScroll:true})
+  const currentTitle=main.querySelector('h1')?.textContent
+  document.title=currentTitle?currentTitle+' · 一块分账':'一块分账'
 }
 try { setTheme(localStorage.getItem('onesplit.theme')||'system',false) } catch { setTheme('system',false) }
 const appearance=matchMedia('(prefers-color-scheme:dark)')

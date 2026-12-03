@@ -152,12 +152,22 @@ try {
   let release, entered
   const gate=new Promise(r=>{release=r})
   const started=new Promise(r=>{entered=r})
+  await page.evaluate(()=>{
+    const BrowserWorker=window.Worker
+    window.Worker=class extends BrowserWorker {
+      constructor(...args){
+        super(...args)
+        this.addEventListener('message',()=>{window.uiTestWorkerReturned=true},{once:true})
+      }
+    }
+  })
   await page.route('**/core/worker.js',async route=>{entered();await gate;await route.continue()})
   await click('AA 结算')
   await Promise.race([started,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Worker request was not observed')),7000).unref())])
   await click('返回');await heading('我的活动')
   release();await page.unrouteAll({behavior:'wait'})
-  await heading('我的活动')
+  await page.waitForFunction(()=>window.uiTestWorkerReturned===true)
+  await heading('我的活动');assert.equal(await page.title(),'我的活动 · 一块分账')
   await context.close()
   const legacy=await browser.newContext()
   const outdated=await legacy.newPage()
