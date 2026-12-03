@@ -40,7 +40,13 @@ const chooser=/intentresolver|chooseractivity|resolveractivity/i
 const app=new RegExp(pkg.replaceAll('.','\\.'))
 async function systemBack(from){
   await until(()=>from.test(focused()),String(from))
-  run('shell','input','keyevent','4')
+  // ActivityManager can report a chooser before its opening animation accepts input.
+  // Also handle the keyboard inside DocumentsUI without backing past the caller.
+  for(let attempt=0;attempt<4 && from.test(focused());attempt++){
+    await sleep(550)
+    if(from.test(focused()))run('shell','input','keyevent','4')
+    await sleep(400)
+  }
   await until(()=>app.test(focused()),'return to app')
 }
 async function nativeTap(accept,label){
