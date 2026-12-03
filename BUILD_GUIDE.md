@@ -13,4 +13,6 @@ python scripts/build_android.py --debug
 
 ## 正式包
 
+Windows 可通过 `scripts/Build-LocalRelease.ps1` 重用本机当前用户的签名身份。首次执行会在用户配置目录创建私有 PKCS12 及受 Windows DPAPI 保护的口令文件。换机前应按发布指南另存可恢复的加密备份。
+
 构建时设置四个环境变量 `ONESPLIT_KEYSTORE`、`ONESPLIT_KEY_ALIAS`、`ONESPLIT_STORE_PASSWORD`、`ONESPLIT_KEY_PASSWORD`。凭据保存在项目外。运行 `python scripts/build_android.py --release`。用 SDK 中的 `apksigner verify --verbose --print-certs build/OneSplit-1.0.0-release.apk` 检查签名。核对包名、版本和签名后，用 `adb install -r build/OneSplit-1.0.0-release.apk` 安装或升级。覆盖安装需要包名及签名身份匹配，并且版本码符合平台规则。[官方签名验证工具](https://developer.android.com/tools/apksigner)

@@ -22,6 +22,12 @@ OneSplit is an offline Android expense splitter. Record who paid and who partici
 - 可导出单个活动、全部活动及 CSV，恢复前预览，重复项自动识别。支持小程序本地 JSON 备份与原桌面 JSON 账单。清除应用数据或卸载前请先导出备份。
 - 通过 Android 系统选择器保存或分享文字、图片及活动文件，接收人可自行导入并继续记账。
 
+## 界面
+
+![示例活动的分类图和个人垫付图](docs/screenshots/charts.png)
+
+图中使用匿名露营账本，截图来自浏览器移动视口。更多界面见[活动首页](docs/screenshots/home.png)、[成员结算](docs/screenshots/settlement.png)和[深色记账表单](docs/screenshots/bill-dark.png)。
+
 ## 开发、许可与反馈
 
 开发者可按本地指南运行测试、构建及验证 APK。反馈请在本仓库 Issues 提供应用版本与复现步骤。代码采用 MIT 许可。示例使用匿名数据。[构建指南](BUILD_GUIDE.md) · [测试记录](TEST_REPORT.md) · [隐私说明](PRIVACY.md) · [MIT 许可证](LICENSE) · [发布指南](RELEASE_GUIDE.md)

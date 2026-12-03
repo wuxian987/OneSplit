@@ -13,6 +13,8 @@ keytool -list -v -keystore OneSplit-release.p12
 
 另存一份加密的离线私钥库，在密码管理器中保存库口令和别名。恢复时将备份放到受控目录，使用 `keytool -list -v` 核对证书指纹，再在临时测试设备上验证同签名覆盖安装。密钥丢失会影响未来升级。
 
+若使用 Windows 自动签名脚本，默认别名为 `onesplit-release`。在创建密钥的 Windows 账户下运行 `./scripts/Backup-ReleaseKey.ps1 -BackupPath <项目之外的备份文件.p12>`，在提示中输入独立的备份口令。脚本用该口令重新保护私钥，并比较新旧证书。将生成的文件与口令分开保存。换机后可在新账户尚无签名身份时，使用相同命令加 `-Restore` 恢复，并对照首次交付的证书指纹。直接复制旧机器的 DPAPI 文件只能在具备相应 Windows 密钥的环境中解密。
+
 ## GitHub Actions 和 Releases
 
 提交代码后运行静态检查、单元测试、历史对照回归和 Android 调试构建。推送与版本一致的 `vX.Y.Z` 标签后运行正式签名构建。首次配置 `android-signing` environment 时，将构建所需的私钥库放入加密 secret `ONESPLIT_KEYSTORE_BASE64`，再设置别名、库口令和密钥口令（同构建指南中的变量名），将可信签名证书的 SHA-256 指纹存入变量 `ONESPLIT_CERT_SHA256`，使用不带分隔符的十六进制。Base64 仅用于传输二进制。在环境保护规则中限制可读取凭据的版本标签。
