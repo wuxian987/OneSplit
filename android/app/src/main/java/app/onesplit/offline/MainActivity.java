@@ -19,6 +19,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -46,6 +47,7 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean picking = new AtomicBoolean(), saving = new AtomicBoolean();
     private LedgerStore store;
     private WebView web;
+    private FrameLayout safeArea;
     private Uri pendingExport;
     private volatile String pendingImport;
     private boolean ready;
@@ -86,17 +88,22 @@ public final class MainActivity extends Activity {
             saving.set(pendingExport != null);
             picking.set(state.getBoolean("picking"));
         }
-        setContentView(web);
+        safeArea = new FrameLayout(this);
+        safeArea.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-            web.setOnApplyWindowInsetsListener((v, insets) -> {
+            safeArea.setOnApplyWindowInsetsListener((container, insets) -> {
                 android.graphics.Insets box = insets.getInsets(WindowInsets.Type.systemBars() |
                         WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(box.left, box.top, box.right, box.bottom);
-                return insets;
+                // Inset the native child bounds. Some WebViews draw their HTML viewport
+                // across their own padding, placing HTML controls under the system bars.
+                container.setPadding(box.left, box.top, box.right, box.bottom);
+                return WindowInsets.CONSUMED;
             });
-            web.requestApplyInsets();
         }
+        setContentView(safeArea);
+        safeArea.requestApplyInsets();
         configureScreen();
         web.loadUrl(START);
     }
@@ -111,11 +118,18 @@ public final class MainActivity extends Activity {
         Configuration config = getResources().getConfiguration();
         boolean dark = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int background = Color.parseColor(dark ? "#182720" : "#F7F7EF");
+        safeArea.setBackgroundColor(background);
         web.setBackgroundColor(background);
         web.getSettings().setTextZoom(Math.round(config.fontScale * 100));
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
-        web.setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+            int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
+        } else {
+            web.setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
     }
 
     @Override public void onConfigurationChanged(Configuration config) {

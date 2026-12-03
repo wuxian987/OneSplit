@@ -30,14 +30,23 @@ def main():
     if "package:" + PACKAGE in device("shell", "pm", "list", "packages", PACKAGE).splitlines():
         raise SystemExit("Use an empty emulator. An existing installation was found.")
 
+    def nodes():
+        device("shell", "uiautomator", "dump", "/data/local/tmp/onesplit-ui.xml")
+        root = ET.fromstring(device("exec-out", "cat", "/data/local/tmp/onesplit-ui.xml"))
+        return [n.attrib for n in root.iter("node")]
+
     def node_for(test):
         expires = time.monotonic() + 50
         while time.monotonic() < expires:
-            device("shell", "uiautomator", "dump", "/data/local/tmp/onesplit-ui.xml")
-            root = ET.fromstring(device("exec-out", "cat", "/data/local/tmp/onesplit-ui.xml"))
-            match = next((n for n in root.iter("node") if test(n.attrib)), None)
+            visible = nodes()
+            # AOSP's keyboard may show its own first-use contact permission dialog.
+            # Dismiss it using Back. OneSplit itself has no Android permissions.
+            if any("Android Keyboard" in n.get("text", "") and "contacts" in n.get("text", "") for n in visible):
+                device("shell", "input", "keyevent", "4")
+                continue
+            match = next((n for n in visible if test(n)), None)
             if match is not None:
-                return match.attrib
+                return match
             time.sleep(0.4)
         raise RuntimeError("The expected application control did not appear.")
 
@@ -69,6 +78,7 @@ def main():
     tap(node_for(lambda a: a.get("class") == "android.widget.EditText"))
     marker = "UpgradeWitness"
     device("shell", "input", "text", marker)
+    node_for(lambda a: a.get("class") == "android.widget.EditText" and a.get("text") == marker)
     tap(node_for(title("保存")))
     node_for(title("手动添加"))
     device("shell", "am", "force-stop", PACKAGE)
