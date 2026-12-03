@@ -1,0 +1,105 @@
+name: Android
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish this signed and tested version tag to GitHub Releases'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: python3 scripts/check_source.py
+      - run: node --test tests/*.test.mjs
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: python3 scripts/build_android.py --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OneSplit-debug
+          path: build/*-debug.apk
+          if-no-files-found: error
+          retention-days: 5
+
+  sign:
+    if: github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: android-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build and verify tagged release
+        env:
+          ONESPLIT_KEYSTORE_BASE64: ${{ secrets.ONESPLIT_KEYSTORE_BASE64 }}
+          ONESPLIT_KEY_ALIAS: ${{ secrets.ONESPLIT_KEY_ALIAS }}
+          ONESPLIT_STORE_PASSWORD: ${{ secrets.ONESPLIT_STORE_PASSWORD }}
+          ONESPLIT_KEY_PASSWORD: ${{ secrets.ONESPLIT_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.ONESPLIT_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          version=$(node -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          export ONESPLIT_KEYSTORE="$RUNNER_TEMP/onesplit-release.p12"
+          trap 'rm -f "$ONESPLIT_KEYSTORE"' EXIT
+          printf '%s' "$ONESPLIT_KEYSTORE_BASE64" | base64 --decode > "$ONESPLIT_KEYSTORE"
+          python3 scripts/build_android.py --release
+          python3 scripts/verify_release.py "build/OneSplit-$version-release.apk" --cert "$EXPECTED_CERT_SHA256"
+          cd build
+          apk="OneSplit-$version-release.apk"
+          sha256sum "$apk" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-release
+          path: |
+            build/*-release.apk
+            build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.publish
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment: github-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-release
+      - name: Publish approved APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --verify-tag --repo "$GITHUB_REPOSITORY" --generate-notes
