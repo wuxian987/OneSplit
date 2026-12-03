@@ -6,4 +6,4 @@
 
 Android 正分地区推进开发者验证。安装条件可能随设备认证、所在地区及系统商店变化，GitHub 提供下载不会改变设备安装规则。发布前请按拟支持地区核对当期要求。[Android 开发者验证](https://developer.android.com/developer-verification/guides)
 
-代码、图标、字体和示例账单需具备相应分发权。桌面项目附 MIT 声明。权利人已确认可以授权复用小程序代码，并为独立 App 选择 MIT。源码保留桌面项目的原版权及许可说明。Android SDK 和 JDK 是构建工具，系统 WebView 和 SQLite 由设备提供。交付物清单应只包含产品源码、构建配置、测试、公开文档及脱敏截图。[MIT 许可说明](https://opensource.org/license/mit)
+代码、图标、字体和示例账单需具备相应分发权。桌面项目附 MIT 声明。权利人已确认可以授权复用小程序代码，并为独立 App 的 v1.0.0 选择 MIT。主分支后续改用[非商业使用许可](../LICENSE)，此前的 MIT 授权以及第三方许可继续有效。源码保留桌面项目的原版权及许可说明。Android SDK 和 JDK 是构建工具，系统 WebView 和 SQLite 由设备提供。交付物清单应只包含产品源码、构建配置、测试、公开文档及脱敏截图。[MIT 许可说明](https://opensource.org/license/mit)

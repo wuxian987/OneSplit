@@ -30,4 +30,4 @@ OneSplit is an offline Android expense splitter. Record who paid and who partici
 
 ## 开发、许可与反馈
 
-开发者可按本地指南运行测试、构建及验证 APK。反馈请在本仓库 Issues 提供应用版本与复现步骤。代码采用 MIT 许可。示例使用匿名数据。[构建指南](BUILD_GUIDE.md) · [测试记录](TEST_REPORT.md) · [隐私说明](PRIVACY.md) · [MIT 许可证](LICENSE) · [发布指南](RELEASE_GUIDE.md)
+开发者可按本地指南运行测试、构建及验证 APK。反馈请在本仓库 Issues 提供应用版本与复现步骤。当前主分支源码公开，仅授权非商业使用。个人和同学之间按实际消费分账可免费使用。已发布的 v1.0.0 仍按其 [原 MIT 许可](docs/ONESPLIT-1.0.0-LICENSE.txt) 使用。示例使用匿名数据。[构建指南](BUILD_GUIDE.md) · [测试记录](TEST_REPORT.md) · [隐私说明](PRIVACY.md) · [非商业使用许可](LICENSE) · [发布指南](RELEASE_GUIDE.md)

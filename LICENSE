@@ -1,21 +1,13 @@
-MIT License
+一块分账非商业使用许可 1.0
 
 Copyright (c) 2026 OneSplit contributors
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+本许可适用于附有本许可的 OneSplit 项目中，权利人有权按此许可授权的软件、文档和素材，包括相应的源代码与编译版本。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+权利人免费授予任何人仅为非商业目的使用、复制、研究、修改和分发上述作品的权利。分发原件或修改版时，应随附本许可和原有版权及许可声明，并清楚标明所作修改。非商业活动中的实际费用分摊，例如朋友旅行、宿舍聚餐时按实付金额结账，属于允许的用途。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+本许可不授予商业使用权。商业使用包括销售或出租软件及其修改版，以广告、订阅、付费下载或收费服务获利，以及将其用于企业经营或集成到商业产品或服务中。免费提供下载本身不使商业用途成为非商业用途。
+
+此前依 v1.0.0 的 MIT 许可取得的权利继续有效。另有许可声明的第三方内容按各自条款使用。v1.0.0 的原许可和桌面版的原许可分别见 docs/ONESPLIT-1.0.0-LICENSE.txt 和 docs/DESKTOP-LICENSE.txt。
+
+在适用法律允许的范围内，本作品按现状提供，权利人不作任何明示或默示担保，也不对因使用本作品产生的损失承担责任。
