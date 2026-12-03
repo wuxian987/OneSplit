@@ -96,8 +96,15 @@ function report(a) {
 async function cooperativeReport(a) {
   const summary = summarize(a), steps = planSteps(summary.rows)
   let result = steps.next()
+  let deadline = 0
   while (!result.done) {
-    await new Promise(resolve => setTimeout(resolve, 0))
+    // Give the page an immediate paint opportunity, then yield only after a
+    // short CPU slice. Yielding after every subset block adds timer-clamp
+    // latency even on a device that finishes the entire plan within one frame.
+    if (performance.now() >= deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      deadline = performance.now() + 4
+    }
     result = steps.next()
   }
   return {...summary, ...result.value}

@@ -147,7 +147,7 @@ test('协作式回退分批让出主线程，结果与完整 DP 一致', async (
   const pulse=setInterval(()=>ticks++,0)
   try {
     const r=await cooperativeReport(a)
-    assert.ok(ticks>1)
+    assert.ok(ticks>=1,'page received time to render during fallback')
     assert.deepEqual(r,report(a))
     assert.deepEqual(await calculate(a),r)
   } finally { clearInterval(pulse) }
@@ -174,5 +174,43 @@ test('后台线程遇到加载错误、消息异常或构造失败时仍能得�
     if(mode==='never')t.mock.timers.tick(8100)
     assert.deepEqual(await pending,expected)
     if(mode!=='constructor')assert.ok(terminated>0)
+  }
+})
+
+test('16 个非零余额时与独立零和子集精确覆盖逐例对照',()=>{
+  // Enumerate zero-sum groups themselves, then cover everyone with disjoint
+  // groups. This oracle does not use the production ordering/prefix recurrence.
+  function exactCover(values){
+    const n=values.length
+    const candidates=Array.from({length:n},()=>[])
+    for(let mask=1;mask<(1<<n);mask++){
+      let sum=0
+      values.forEach((value,i)=>{if(mask & (1<<i))sum+=value})
+      if(sum===0)candidates[31-Math.clz32(mask & -mask)].push(mask)
+    }
+    const memo=new Map([[0,0]])
+    function groups(mask){
+      if(memo.has(mask))return memo.get(mask)
+      const pivot=31-Math.clz32(mask & -mask)
+      let best=-Infinity
+      for(const group of candidates[pivot]){
+        if((mask & group)===group)best=Math.max(best,1+groups(mask^group))
+      }
+      memo.set(mask,best)
+      return best
+    }
+    return n-groups((1<<n)-1)
+  }
+  let seed=913
+  function random(){seed=(seed*48271)%2147483647;return seed}
+  for(let i=0;i<8;i++){
+    const v=Array.from({length:15},()=>1+(random()%27))
+    for(let j=0;j<8;j++)v[j]=-v[j]
+    if(v.reduce((a,b)=>a+b,0)===0)v[0]--
+    v.push(-v.reduce((a,b)=>a+b,0))
+    const rows=v.map((net,k)=>({id:'p'+k,net})), result=plan(rows)
+    clears(rows,result.transfers)
+    assert.ok(result.optimal)
+    assert.equal(result.transfers.length,exactCover(v))
   }
 })
