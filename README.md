@@ -6,7 +6,7 @@ OneSplit is an offline Android expense splitter. Record who paid and who partici
 
 ## 安装
 
-在本仓库 GitHub Releases 中选择目标版本的 `OneSplit-版本号-release.apk` 和 `SHA256SUMS`。首次公开发布前，可使用维护者提供的同名签名 APK。核对校验值后在 Android 8.0 或更高版本的手机上打开 APK，按系统提示允许当前文件来源安装。在已保存账本的手机上升级时，直接安装同一签名的新版本。
+从 Releases 下载正式签名 APK 和同版本的 SHA256SUMS。核对校验值后在 Android 8.0 或更高版本的手机上打开 APK，按系统提示允许当前文件来源安装。使用较旧设备时，请将 Android 系统 WebView 更新至 105 或更高版本。在已保存账本的手机上升级时，直接安装同一签名的新版本。[下载 Android 1.0.0](https://github.com/wuxian987/OneSplit/releases/download/v1.0.0/OneSplit-1.0.0-release.apk) · [所有版本及校验文件](https://github.com/wuxian987/OneSplit/releases)
 
 ## 从一笔消费开始
 

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   verify:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,11 @@ jobs:
           java-version: '17'
       - run: python3 scripts/check_source.py
       - run: node --test tests/*.test.mjs
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install pinned Android SDK components
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
       - run: python3 scripts/build_android.py --debug
       - uses: actions/upload-artifact@v4
         with:
@@ -45,7 +49,7 @@ jobs:
   release-build:
     if: github.ref_type == 'tag'
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +58,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install pinned Android SDK components
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
       - name: Compile the tagged release without distributing signing keys
         run: |
           set -euo pipefail
@@ -65,7 +73,7 @@ jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.publish
     needs: release-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     environment: github-release
@@ -77,7 +85,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install pinned Android SDK components
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
       - name: Verify local signature and publish the approved draft
         env:
           GH_TOKEN: ${{ github.token }}
