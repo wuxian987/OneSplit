@@ -111,6 +111,9 @@ def main():
                 raise SystemExit(f"Unexpected web asset: {relative}")
             assets["assets/" + relative.as_posix()] = file
         with ZipFile(work / "app.apk", "a", compression=ZIP_DEFLATED) as z:
+            # Keep the distribution terms with the APK even when shared on its own.
+            for notice in ("LICENSE", "docs/ONESPLIT-1.0.0-LICENSE.txt", "docs/DESKTOP-LICENSE.txt"):
+                z.write(ROOT / notice, "META-INF/onesplit/" + notice)
             for name, file in assets.items():
                 z.write(file, name)
             for file in sorted(dex.glob("*.dex")):

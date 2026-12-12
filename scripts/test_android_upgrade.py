@@ -31,9 +31,15 @@ def main():
         raise SystemExit("Use an empty emulator. An existing installation was found.")
 
     def nodes():
-        device("shell", "uiautomator", "dump", "/data/local/tmp/onesplit-ui.xml")
-        root = ET.fromstring(device("exec-out", "cat", "/data/local/tmp/onesplit-ui.xml"))
-        return [n.attrib for n in root.iter("node")]
+        for attempt in range(3):
+            try:
+                xml = device("exec-out", "uiautomator", "dump", "/dev/tty")
+                root = ET.fromstring(xml[:xml.index("</hierarchy>") + len("</hierarchy>")])
+                return [n.attrib for n in root.iter("node")]
+            except (subprocess.CalledProcessError, ValueError, ET.ParseError):
+                if attempt == 2:
+                    raise
+                time.sleep(0.5)
 
     def node_for(test):
         expires = time.monotonic() + 50
@@ -53,9 +59,33 @@ def main():
     def title(text):
         return lambda attrs: any(text in attrs.get(field, "") for field in ("text", "content-desc"))
 
+    def bounds(attrs):
+        return tuple(map(int, re.findall(r"-?\d+", attrs["bounds"])))
+
     def tap(attrs):
-        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", attrs["bounds"]))
+        x1, y1, x2, y2 = bounds(attrs)
+        if x2 <= x1 or y2 <= y1:
+            raise RuntimeError("Control is off screen.")
         device("shell", "input", "tap", (x1+x2)//2, (y1+y2)//2)
+
+    def enter(text):
+        tap(node_for(lambda a: a.get("class") == "android.widget.EditText"))
+        device("shell", "input", "text", text)
+        node_for(lambda a: a.get("class") == "android.widget.EditText" and text in a.get("text", ""))
+        if "mInputShown=true" in device("shell", "dumpsys", "input_method"):
+            device("shell", "input", "keyevent", "4")
+
+    def scroll_to(text):
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", device("shell", "wm", "size"))[-1])
+        for _ in range(5):
+            # WebView can expose nodes below the viewport with zero or inverted bounds.
+            for item in nodes():
+                if title(text)(item):
+                    x1, y1, x2, y2 = bounds(item)
+                    if x2 > x1 and y2 > y1:
+                        return item
+            device("shell", "input", "swipe", width//2, height*3//4, width//2, height//3, 350)
+        raise RuntimeError("Missing control: " + text)
 
     def launch():
         device("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
@@ -81,17 +111,34 @@ def main():
     node_for(lambda a: a.get("class") == "android.widget.EditText" and a.get("text") == marker)
     tap(node_for(title("保存")))
     node_for(title("手动添加"))
+    for member in ("Alice", "Bob"):
+        enter(member)
+        tap(node_for(title("添加成员")))
+        node_for(title("本次成员 · " + ("1" if member == "Alice" else "2")))
+    tap(node_for(title("完成，查看活动")))
+    tap(node_for(title("＋ 记一笔")))
+    node_for(title("消费金额"))
+    enter("128")
+    tap(scroll_to("保存账单"))
+    node_for(title("128.00"))
     device("shell", "am", "force-stop", PACKAGE)
     launch()
     node_for(title(marker))
-    print("Cold restart preserved the synthetic activity.", flush=True)
+    node_for(title("128.00"))
+    print("Cold restart preserved the synthetic activity and amount.", flush=True)
     install(args.upgrade, upgrade=True)
     later_version = installed_version()
     if later_version <= early_version:
         raise RuntimeError("Expected the second APK to have a higher versionCode.")
     launch()
-    node_for(title(marker))
-    print(f"Installed {early_version}, created data, restarted, upgraded to {later_version}; activity retained.")
+    tap(node_for(title(marker)))
+    node_for(title("128.00"))
+    node_for(title("活动成员 · 2"))
+    tap(node_for(title("AA 结算")))
+    node_for(title("最少转账 · 1 笔"))
+    scroll_to("Bob → Alice")
+    scroll_to("64.00")
+    print(f"Upgraded {early_version} to {later_version}. Two members, 128.00 total, Bob to Alice 64.00 retained.")
 
 
 if __name__ == "__main__":
