@@ -3,11 +3,12 @@ package app.onesplit.offline;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
+import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.webkit.JavascriptInterface;
 import android.util.Log;
-import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.json.JSONObject;
@@ -33,7 +34,25 @@ final class LedgerStore extends SQLiteOpenHelper {
         throw new IllegalStateException("Unknown storage version");
     }
 
+    @JavascriptInterface public synchronized long generation() {
+        try {
+            return DatabaseUtils.longForQuery(getReadableDatabase(),
+                    "SELECT generation FROM revision WHERE id=1", null);
+        } catch (RuntimeException e) {
+            return -1; // Invalidate the cache and let read() report any storage error.
+        }
+    }
+
     @JavascriptInterface public synchronized String read() {
+        try {
+            return readSnapshot();
+        } catch (Exception e) {
+            Log.e("OneSplit", "Could not read stored state", e);
+            return "!storage-read-error";
+        }
+    }
+
+    private String readSnapshot() throws org.json.JSONException, java.nio.charset.CharacterCodingException {
         SQLiteDatabase db = getReadableDatabase();
         db.beginTransaction();
         try (Cursor meta = db.rawQuery("SELECT generation,length FROM revision WHERE id=1", null);
@@ -42,23 +61,21 @@ final class LedgerStore extends SQLiteOpenHelper {
             long generation = meta.getLong(0);
             int size = meta.getInt(1);
             if (size < 0 || size > MAX_BYTES) throw new IllegalStateException("Invalid size");
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream(size);
+            ByteBuffer bytes = ByteBuffer.allocate(size);
             int position = 0;
             while (chunks.moveToNext()) {
                 byte[] chunk = chunks.getBlob(1);
                 if (chunks.getInt(0) != position++ || chunk.length > CHUNK_SIZE ||
-                        bytes.size() + chunk.length > size) throw new IllegalStateException("Invalid chunk");
-                bytes.write(chunk, 0, chunk.length);
+                        chunk.length > bytes.remaining()) throw new IllegalStateException("Invalid chunk");
+                bytes.put(chunk);
             }
-            if (bytes.size() != size) throw new IllegalStateException("Incomplete state");
-            String result = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            if (bytes.hasRemaining()) throw new IllegalStateException("Incomplete state");
+            bytes.flip();
+            String result = StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
             if (generation == 0 ? !result.isEmpty() : new JSONObject(result).getLong("generation") != generation)
                 throw new IllegalStateException("Revision mismatch");
             db.setTransactionSuccessful();
             return result;
-        } catch (Exception e) {
-            Log.e("OneSplit", "Could not read stored state", e);
-            return "!storage-read-error";
         } finally {
             db.endTransaction();
         }

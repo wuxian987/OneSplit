@@ -20,6 +20,20 @@ function greedy(rows) {
   return transfers
 }
 
+// In a maximum zero-sum partition, two opposite balances can form a pair:
+// merge the remainders of their original groups without losing a group.
+function pairOpposites(rows) {
+  const pairs = [], rest = []
+  for (const row of rows.slice().sort((a,b) => a.id < b.id ? -1 : 1)) {
+    const index = rest.findIndex(other => other.net === -row.net)
+    if (index === -1) { rest.push(row); continue }
+    const [other] = rest.splice(index, 1)
+    const [payer, receiver] = row.net < 0 ? [row, other] : [other, row]
+    pairs.push({from:payer.id, to:receiver.id, amount:receiver.net})
+  }
+  return {pairs, rest}
+}
+
 // Maximize the number of zero-sum prefixes across every ordering of the subset.
 function* optimalGroups(rows) {
   const size = 1 << rows.length
@@ -55,11 +69,18 @@ function* planSteps(rows) {
   const credit = nonzero.filter(r => r.net > 0).length
   const lower = Math.max(credit, nonzero.length - credit)
   if (first.length === lower) return { optimal: true, transfers: first }
-  if (nonzero.length > EXACT_LIMIT) return { optimal: false, transfers: first }
-  const transfers = []
-  const groups = yield* optimalGroups(nonzero)
+  const large = nonzero.length > EXACT_LIMIT
+  const {pairs, rest} = large ? pairOpposites(nonzero) : {pairs:[], rest:nonzero}
+  if (rest.length > EXACT_LIMIT) {
+    const paired = pairs.length ? pairs.concat(greedy(rest)) : first
+    const transfers = paired.length < first.length ? paired : first
+    return { optimal: transfers.length === lower, transfers }
+  }
+  const transfers = pairs
+  const groups = yield* optimalGroups(rest)
   for (const group of groups) transfers.push(...greedy(group))
-  return { optimal: true, transfers }
+  // Keep the established ordering for small activities and ties on large ones.
+  return { optimal: true, transfers: large && transfers.length === first.length ? first : transfers }
 }
 function plan(rows) {
   const steps = planSteps(rows)

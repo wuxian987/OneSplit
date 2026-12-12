@@ -64,6 +64,16 @@ test('批量加人全部成功或回滚；外部不能通过返回对象篡改�
   assert.equal(db.get(id).bills[0].cents,101)
   assert.equal(db.get(id).members.length,3)
 })
+test('活动列表只返回摘要，修改摘要不会影响原成员或账单',()=>{
+  const {db,id}=sample()
+  const [summary]=db.summaries()
+  assert.deepEqual(summary,{id,title:'聚餐',status:'active',memberNames:['甲','乙','丙'],billCount:1,total:101})
+  summary.memberNames[0]='临时'
+  assert.equal(db.get(id).members[0].name,'甲')
+  db.apply(id,{type:'deleteBill',id:'fahrt'},2)
+  assert.equal(db.summaries()[0].total,0)
+})
+
 test('单活动文件不附带其他活动或常用称呼；小程序备份还原顺序和余分',()=>{
   const {db,id,a}=sample()
   db.favorite('甲',true);db.create('另一个活动')
@@ -222,4 +232,120 @@ test('恢复 16 人各自的历史余分顺序，修订另一个字段后逐人�
   const after=db.apply(a.id,{type:'editBill',bill},0)
   assert.deepEqual(report(after).rows,original.rows)
   assert.deepEqual(after.bills[5].people,before.bills[5].people)
+})
+
+function fullActivity(id='a') {
+  const incoming=d.newActivity(id,'X')
+  incoming.members=Array.from({length:29},(_,i)=>d.member({id:'m'+String(i).padStart(32,'0'),name:'name'+i}))
+  const people=incoming.members.map(m=>m.id)
+  incoming.bills=Array.from({length:400},(_,i)=>({
+    id:'b'+i,cents:1,category:'C',payer:people[0],people,date:'2026-12-01',note:''
+  }))
+  let remaining=480000-Buffer.byteLength(JSON.stringify(incoming))
+  for(const bill of incoming.bills) {
+    bill.note='x'.repeat(Math.min(160,remaining))
+    remaining-=bill.note.length
+  }
+  assert.equal(Buffer.byteLength(JSON.stringify(incoming)),480000)
+  return incoming
+}
+
+test('达到容量上限的历史活动仍可继续记账，重启后可以删减内容',()=>{
+  const a={...fullActivity(),status:'ended',revision:9}
+  a.bills.at(-1).note+='x'
+  assert.equal(Buffer.byteLength(JSON.stringify(a)),480000)
+  const adapter=device(JSON.stringify({version:2,generation:1,activities:[a],favorites:[]}))
+  const reopened=createDatabase(adapter).apply(a.id,{type:'reopen'},9)
+  assert.equal(reopened.status,'active')
+  const db=createDatabase(adapter)
+  assert.deepEqual(db.get(a.id),reopened)
+  const smaller=db.apply(a.id,{type:'deleteBill',id:'b0'},10)
+  assert.equal(smaller.bills.length,399)
+})
+
+test('切回前台时原生版本未变化不重读账本，变化或查询异常时刷新',()=>{
+  const {adapter,db,id}=sample()
+  let reads=0
+  adapter.read=function(){ reads++; return this.raw }
+  adapter.generation=()=>JSON.parse(adapter.raw).generation
+  assert.equal(db.refreshIfChanged(),false)
+  assert.equal(db.get(id).title,'聚餐')
+  assert.equal(reads,0)
+  createDatabase(adapter).apply(id,{type:'rename',title:'旅行'},2)
+  assert.equal(db.refreshIfChanged(),true)
+  assert.equal(db.get(id).title,'旅行')
+  assert.equal(reads,2)
+  adapter.generation=()=>-1
+  assert.equal(db.refreshIfChanged(),true)
+  assert.equal(db.get(id).title,'旅行')
+  assert.equal(reads,3)
+})
+
+test('冲突副本和替换版本增长后超出活动上限，拒绝整批写入并保留可重开的账本',()=>{
+  const adapter=device(), db=createDatabase(adapter)
+  const original=d.newActivity('a','原活动')
+  original.revision=9
+  const backup=a=>JSON.stringify({format:'onesplit-backup',version:1,activities:[a],favorites:[]})
+  importText(db,backup(original))
+  const incoming=fullActivity()
+  const raw=adapter.raw
+  for(const choice of ['copy','replace']) {
+    const preview=db.previewImport(backup(incoming))
+    assert.equal(preview.conflicts.length,1)
+    assert.throws(()=>db.commitImport(preview.token,choice),/存储上限/)
+    assert.equal(adapter.raw,raw)
+    assert.deepEqual(createDatabase(adapter).list(),[original])
+  }
+})
+
+test('旧版导入只增大元数据时可重开、再次备份和恢复，删减后可继续编辑',()=>{
+  const full=fullActivity()
+  const activities=[
+    d.newActivity('other','另一个活动'),
+    {...full,id:'copy_1234567_7654321_1',title:'X（副本）'},
+    {...full,revision:10},
+    {...fullActivity('desktop1'),id:'desktop_1234567_7654321'}
+  ]
+  const adapter=device(JSON.stringify({version:2,generation:4,activities,favorites:[]}))
+  const db=createDatabase(adapter)
+  const exported=db.exportJSON()
+  assert.equal(adapter.writes,0)
+  const target=device(), restored=createDatabase(target)
+  assert.equal(importText(restored,exported).added,4)
+  assert.deepEqual(createDatabase(target).list(),activities)
+  for(const a of activities.slice(1)) {
+    assert.throws(()=>restored.apply(a.id,{type:'rename',title:'更长的名称'},a.revision),/存储上限/)
+    const smaller=restored.apply(a.id,{type:'deleteBill',id:'b0'},a.revision)
+    assert.equal(smaller.bills.length,399)
+    restored.apply(a.id,{type:'rename',title:'继续记账'},smaller.revision)
+  }
+  assert.equal(createDatabase(target).get('a').title,'继续记账')
+
+  const invalid=JSON.parse(exported)
+  invalid.activities[1].bills.at(-1).note='y'.repeat(65)
+  assert.throws(()=>restored.previewImport(JSON.stringify(invalid)),/存储上限/)
+})
+
+test('达到版本号上限的冲突账本仍能导入为可编辑的独立副本',()=>{
+  const {db,id}=sample()
+  const incoming=JSON.parse(db.exportJSON(id))
+  incoming.activities[0].revision=1e9
+  incoming.activities[0].title='外部更新'
+  const raw=JSON.stringify(incoming)
+  assert.throws(()=>importText(db,raw,'replace'),/请导入为副本/)
+  assert.equal(importText(db,raw,'copy').added,1)
+  const copy=db.list().find(a=>a.id!==id)
+  assert.equal(db.apply(copy.id,{type:'rename',title:'副本改名'},copy.revision).title,'副本改名')
+})
+
+test('导入预览分别列出常用成员中可新增和因容量跳过的人数，排除重复称呼',()=>{
+  const db=createDatabase(device())
+  const names=Array.from({length:127},(_,i)=>'昵称'+i)
+  const backup=favorites=>JSON.stringify({format:'onesplit-backup',version:1,activities:[],favorites})
+  importText(db,backup(names))
+  const p=db.previewImport(backup([names[0],'甲','乙','乙','丙']))
+  assert.equal(p.names,1)
+  assert.equal(p.omittedNames,2)
+  db.commitImport(p.token)
+  assert.deepEqual(db.favorites(),[...names,'甲'])
 })

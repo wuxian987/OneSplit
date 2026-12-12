@@ -44,6 +44,8 @@ test('余分、纯代垫、一分钱和输入校验', () => {
   assert.deepEqual(r.rows.map(x=>x.owed),[34,33,33,0]); clears(r.rows,r.transfers)
   a.bills[0].cents=1; r=report(a); assert.equal(r.transfers[0].amount,1); clears(r.rows,r.transfers)
   for(const v of ['1.001','-3','0','1e2','Infinity']) assert.throws(()=>d.cents(v))
+  for (const v of [[12], [['2.33']], {amount: 8}]) assert.throws(() => d.cents(v), /金额/)
+  assert.equal(d.cents(12.30), 1230)
   assert.equal(d.cents('0.29'),29)
   assert.throws(()=>d.bill({...a.bills[0],date:'2025-02-29'},a.members))
 })
@@ -73,7 +75,7 @@ test('贪心反例与独立穷举最优性',()=>{
   }
   assert.ok(counter>0)
 })
-test('16 人仍精确求最少，17 人未达下界走回退，超过阈值达到下界仍可标为最少',()=>{
+test('16 人精确求最少，17 人消去等额收付后仍可精确求解，达到下界时直接返回',()=>{
   const base=[8,7,5,-10,-8,-2,100,-100,200,-200,300,-300,400,-400,500,-500]
   const makeRows=values=>values.map((net,i)=>({id:'p'+i,net}))
   const exact=makeRows([...base,0,0])
@@ -82,11 +84,48 @@ test('16 人仍精确求最少，17 人未达下界走回退，超过阈值达�
   // Eight transfers would pair each debtor with an equal creditor, but 10 has no matching credit.
   assert.equal(best.optimal,true);assert.equal(best.transfers.length,9);clears(exact,best.transfers)
   const over=makeRows([...base.slice(0,-2),450,50,-500])
-  const approximate=plan(over)
-  assert.equal(approximate.optimal,false);assert.deepEqual(approximate.transfers,greedy(over));clears(over,approximate.transfers)
+  const reduced=plan(over)
+  assert.equal(greedy(over).length, 15)
+  assert.equal(reduced.optimal, true)
+  assert.equal(reduced.transfers.length, 10)
+  clears(over, reduced.transfers)
   const pairs=makeRows(Array(9).fill(10).concat(Array(9).fill(-10)))
   const proved=plan(pairs)
   assert.equal(proved.optimal,true);assert.equal(proved.transfers.length,9);clears(pairs,proved.transfers)
+})
+test('大活动先匹配等额收付可达下界，若反而增加笔数则保留原方案', () => {
+  const rows = amounts => amounts.map((net, i) => ({id: 'p' + i, net}))
+  const repeated = rows([9, 8, 1, -10, -8, ...Array(6).fill([12, -12]).flat()])
+  assert.equal(greedy(repeated).length, 10)
+  const best = plan(repeated)
+  assert.equal(best.transfers.length, 9)
+  assert.equal(best.optimal, true)
+  clears(repeated, best.transfers)
+  assert.deepEqual(plan([...repeated].reverse()), best)
+
+  const counterexample = rows([6,14,10,3,12,18,6,-9,3,18,-11,1,17,-21,18,2,-13,5,-11,22,9,-99])
+  assert.equal(1+greedy(counterexample.filter(r=>Math.abs(r.net)!==9)).length,20)
+  const retained = plan(counterexample)
+  assert.equal(retained.transfers.length, 19)
+  assert.equal(retained.optimal,false)
+  assert.deepEqual(retained.transfers, greedy(counterexample))
+  clears(counterexample, retained.transfers)
+})
+test('17 至 64 人的千组收支可全部结清，转账笔数不增加，输入不被修改',()=>{
+  let seed=123
+  const rand=()=>seed=seed*48271%2147483647
+  let shorter=0
+  for(let t=0;t<1000;t++){
+    const amounts=Array.from({length:16+t%48},()=>((rand()%2)?1:-1)*(1+rand()%25))
+    amounts.push(-amounts.reduce((a,b)=>a+b,0))
+    const rows=amounts.map((net,i)=>Object.freeze({id:'p'+i,net}))
+    const old=greedy(rows).length
+    const result=plan(Object.freeze(rows))
+    clears(rows,result.transfers)
+    assert.ok(result.transfers.length<=old)
+    if(result.transfers.length<old)shorter++
+  }
+  assert.ok(shorter>0)
 })
 test('大活动回退、隔离、修改删除与个人分享范围',()=>{
   const rows=Array.from({length:18},(_,i)=>({id:'p'+i,net:i<8?10:i<17?-7:-17}))
@@ -177,7 +216,7 @@ test('后台线程遇到加载错误、消息异常或构造失败时仍能得�
   }
 })
 
-test('16 个非零余额时与独立零和子集精确覆盖逐例对照',()=>{
+test('16 到 18 个非零余额时与独立零和子集精确覆盖逐例对照',()=>{
   // Enumerate zero-sum groups themselves, then cover everyone with disjoint
   // groups. This oracle does not use the production ordering/prefix recurrence.
   function exactCover(values){
@@ -212,5 +251,16 @@ test('16 个非零余额时与独立零和子集精确覆盖逐例对照',()=>{
     clears(rows,result.transfers)
     assert.ok(result.optimal)
     assert.equal(result.transfers.length,exactCover(v))
+  }
+  for(const values of [
+    [8,7,5,-10,-8,-2,100,-100,200,-200,300,-300,400,-400,450,50,-500],
+    [-5,-2,-2,-8,5,-8,4,4,-1,1,2,2,3,6,4,-2,6,-9],
+    [21,22,23,24,25,26,27,28,-13,-14,-15,-16,-17,-18,-19,-84,11,-11]
+  ]){
+    const rows=values.map((net,i)=>({id:'p'+i,net}))
+    const result=plan(rows)
+    clears(rows,result.transfers)
+    assert.ok(result.optimal)
+    assert.equal(result.transfers.length,exactCover(values))
   }
 })

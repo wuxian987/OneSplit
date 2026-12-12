@@ -5,7 +5,7 @@ const VERSION = 2
 const STORAGE_MIB = 16
 const BACKUP_MIB = 32
 const FORMAT = 'onesplit-backup'
-const STORAGE_KEY = 'onesplit.offline'
+export const STORAGE_KEY = 'onesplit.offline'
 
 export function uid() {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -18,13 +18,13 @@ function checkSize(text, mib) {
   d.check(typeof text === 'string' && text.length <= limit &&
     new TextEncoder().encode(text).length <= limit, '数据超过 ' + mib + ' MiB 上限')
 }
-function normalize(data) {
+function normalize(data, metadataAllowance = 0) {
   d.check(data && Array.isArray(data.activities) && Array.isArray(data.favorites) &&
     data.favorites.length <= 128, '活动或常用成员数据格式有误')
   const seen = new Set()
   const activities = data.activities.map((item, n) => {
     try {
-      const activity = d.validateSnapshot(item)
+      const activity = d.validateSnapshot(item, item.id, metadataAllowance)
       d.check(!seen.has(activity.id), '活动编号重复')
       seen.add(activity.id)
       return activity
@@ -41,7 +41,7 @@ function decode(raw) {
   d.check(data && [1, VERSION].includes(data.version), '本机数据版本不受支持')
   d.check(Number.isSafeInteger(data.generation) && data.generation >= 0, '本机数据版本号损坏')
   if (data.version === 1 && data.favorites === undefined) data.favorites = []
-  return {version:VERSION, generation:data.generation, ...normalize(data)}
+  return {version:VERSION, generation:data.generation, ...normalize(data, d.RECOVERY_BYTES)}
 }
 
 // This stable, non-security identifier is always followed by a full content comparison.
@@ -66,11 +66,11 @@ function parseImport(text, title) {
     const fixedIds = data.length > 0 && data.every(row => typeof row.bill_id === 'string')
     const identity = fixedIds ? a.bills.map(b => b.id).sort() : [a.bills,a.members]
     a.id = 'desktop_' + contentId(JSON.stringify(identity))
-    return {activities:[a], favorites:[]}
+    return {activities:[d.fit(a)], favorites:[]}
   }
   d.check(data && [FORMAT, 'yikuai-ledger-backup'].includes(data.format), '请选择一块分账或桌面版的备份文件')
   d.check(data.version === 1, '暂不支持此备份版本')
-  return normalize(data)
+  return normalize(data, data.format === FORMAT ? d.RECOVERY_BYTES : 0)
 }
 function browserStorage() {
   return {
@@ -116,12 +116,27 @@ export function createDatabase(adapter) {
       else if (body(local) === body(activity)) duplicates.push(activity)
       else conflicts.push(activity)
     }
-    const names = data.favorites.filter(name => !s.favorites.includes(name)).slice(0, 128 - s.favorites.length)
-    return {add, duplicates, conflicts, names}
+    const missing = data.favorites.filter(name => !s.favorites.includes(name))
+    const names = missing.slice(0, 128 - s.favorites.length)
+    return {add, duplicates, conflicts, names, omittedNames:missing.length - names.length}
   }
   return {
     refresh() { cached = undefined },
+    refreshIfChanged() {
+      const source = storage()
+      if (cached && source.generation?.() === cached.generation) return false
+      cached = undefined
+      return true
+    },
     list: () => clone(state().activities),
+    summaries() {
+      return state().activities.map(a => ({
+        id: a.id, title: a.title, status: a.status,
+        memberNames: a.members.map(m => m.name),
+        billCount: a.bills.length,
+        total: a.bills.reduce((sum, bill) => sum + bill.cents, 0)
+      }))
+    },
     get(id) { const s = state(); return clone(s.activities[locate(s, id)]) },
     create(title) {
       const s = state(), a = d.newActivity(uid(), title)
@@ -158,7 +173,7 @@ export function createDatabase(adapter) {
       const s = state(), data = parseImport(text, title)
       const batch = compare(s, data), token = {}
       tickets.set(token, {generation:s.generation, batch})
-      return {add:batch.add.length, duplicates:batch.duplicates.length,
+      return {add:batch.add.length, duplicates:batch.duplicates.length, omittedNames:batch.omittedNames,
         conflicts:batch.conflicts.map(({id, title}) => ({id, title})), names:batch.names.length,
         activities:data.activities.map(({id,title,members,bills}) => ({id,title,people:members.length,bills:bills.length})), token}
     },
@@ -176,20 +191,20 @@ export function createDatabase(adapter) {
         if (choice === 'replace') {
           const revision = Math.max(a.revision, byId.get(a.id).revision) + 1
           d.check(revision <= 1e9, '活动版本号已达上限，请导入为副本')
-          byId.set(a.id, {...a, revision})
+          byId.set(a.id, d.fit({...a, revision}))
           replaced++
           continue
         }
         const baseId = 'copy_' + contentId(a.id + body(a))
         const title = a.title.slice(0,36).replace(/[\uD800-\uDBFF]$/, '') + '（副本）'
-        const proposed = {...a, id:baseId, title}
+        const proposed = {...a, id:baseId, title, revision:0}
         const proposedBody = body(proposed)
         let suffix = 0
         while (byId.has(proposed.id) && body(byId.get(proposed.id)) !== proposedBody) {
           proposed.id = baseId + '_' + (++suffix)
         }
         if (byId.has(proposed.id)) { skipped++; continue }
-        byId.set(proposed.id, proposed)
+        byId.set(proposed.id, d.fit(proposed))
         added++
       }
       if (added || replaced || names.length) persist(s, {activities:[...byId.values()], favorites:[...s.favorites, ...names]})
@@ -200,11 +215,6 @@ export function createDatabase(adapter) {
 }
 
 export const db = createDatabase()
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') db.refresh()
-  })
-}
 
 export function exportCSV(a) {
   const names = new Map(a.members.map(m => [m.id, m.name]))

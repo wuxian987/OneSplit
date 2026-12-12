@@ -2,7 +2,7 @@ import * as domain from './domain.js'
 import { cooperativeReport } from './settle.js'
 
 export { domain }
-export { db, uid, exportCSV } from './storage.js'
+export { db, uid, exportCSV, STORAGE_KEY } from './storage.js'
 export { projection, lines, settlementSections } from './settle.js'
 
 export async function calculate(activity) {

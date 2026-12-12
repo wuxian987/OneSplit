@@ -31,7 +31,11 @@ try{
       if(i>=5)durations.push(performance.now()-start)
     }
     durations.sort((a,b)=>a-b)
+    const large=plan([8,7,5,-10,-8,-2,100,-100,200,-200,300,-300,400,-400,450,50,-500]
+      .map((net,i)=>({id:'p'+i,net})))
+    if(!large.optimal || large.transfers.length!==10)throw Error('17-member reduction regression')
     return {matchedCases:cases.length,exact16MedianMs:durations[10],exact16P95Ms:durations[18],
+      exact17Transfers:large.transfers.length,
       webview:navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]}
   },vectors)
   assert.equal(result.matchedCases,66)
@@ -56,6 +60,7 @@ try{
       const token=db.previewImport(json).token
       if(db.commitImport(token).added!==12)throw Error('Incomplete restore')
       const stored=OneSplitStorage.read(), generation=JSON.parse(stored).generation
+      if(OneSplitStorage.generation()!==generation || db.refreshIfChanged())throw Error('Unchanged ledger cache discarded')
       if(OneSplitStorage.write(generation-1,stored))throw Error('Stale generation overwrote the ledger')
       const bytes=new TextEncoder().encode(stored)
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))
@@ -76,9 +81,14 @@ try{
       const r=await calculate(db.get(prefix+'0'))
       if(r.total!==4000000000400 || r.count!==400 || r.transfers.length!==1)throw Error('Wrong restored settlement')
       if(!OneSplitStorage.write(state.generation,JSON.stringify({...state,generation:state.generation+1,activities:[]})))throw Error('Fixture cleanup failed')
+      if(!db.refreshIfChanged() || db.summaries().length)throw Error('Stale ledger cache after native update')
       if(JSON.parse(OneSplitStorage.read()).activities.length)throw Error('Emulator still contains test activities')
       return {recoveredBills:4800,bytes:data.length,staleWriteRejected:true,controlledFixtureRemoved:true}
     },mark,footprint)
     console.log(JSON.stringify(verified))
+    // The fixture was removed through the native test bridge. Discard the
+    // WebView's in-memory copy before a subsequent UI run opens this app.
+    disconnect()
+    run('shell','am','force-stop',pkg)
   }
 }finally{ disconnect() }
