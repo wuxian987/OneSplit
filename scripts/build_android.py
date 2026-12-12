@@ -82,13 +82,12 @@ def main():
         # The native Windows SDK tools do not reliably accept absolute non-ASCII
         # operands. Keep arguments relative to an isolated working directory.
         shutil.copytree(SRC / "res", work / "res")
-        shutil.copytree(ROOT / "web", work / "web")
         try:
             os.link(android, work / "android.jar")
         except OSError:
             shutil.copyfile(android, work / "android.jar")
         run(aapt, "compile", "--dir", "res", "-o", "resources.zip", cwd=work)
-        run(aapt, "link", "-I", "android.jar", "--manifest", "AndroidManifest.xml", "-A", "web",
+        run(aapt, "link", "-I", "android.jar", "--manifest", "AndroidManifest.xml",
             "-o", "app.apk", "resources.zip", cwd=work)
         sources = sorted((SRC / "java").rglob("*.java"))
         bootclasspath = os.pathsep.join(map(str, [android, build_tools / "core-lambda-stubs.jar"]))
@@ -100,7 +99,23 @@ def main():
                 z.write(file, file.relative_to(classes))
         run(java, "-cp", build_tools / "lib/d8.jar", "com.android.tools.r8.D8",
             "--debug" if args.debug else "--release", "--min-api", "26", "--lib", android, "--output", dex, jar)
+        # Windows aapt2 uses backslashes in nested asset headers. Write assets
+        # and DEX together so local headers and the ZIP directory agree.
+        assets = {}
+        for file in sorted((ROOT / "web").rglob("*")):
+            relative = file.relative_to(ROOT / "web")
+            if not file.is_file():
+                continue
+            if any(part.startswith(".") for part in relative.parts) or file.suffix not in {
+                    ".html", ".css", ".js", ".svg", ".png"}:
+                raise SystemExit(f"Unexpected web asset: {relative}")
+            assets["assets/" + relative.as_posix()] = file
         with ZipFile(work / "app.apk", "a", compression=ZIP_DEFLATED) as z:
+            # Keep the distribution terms with the APK even when shared on its own.
+            for notice in ("LICENSE", "docs/ONESPLIT-1.0.0-LICENSE.txt", "docs/DESKTOP-LICENSE.txt"):
+                z.write(ROOT / notice, "META-INF/onesplit/" + notice)
+            for name, file in assets.items():
+                z.write(file, name)
             for file in sorted(dex.glob("*.dex")):
                 z.write(file, file.name)
         run(zipalign, "-p", "-f", "4", "app.apk", "aligned.apk", cwd=work)
@@ -117,10 +132,15 @@ def main():
         with ZipFile(artifact) as z:
             contents = set(z.namelist())
             required = {"classes.dex", "AndroidManifest.xml", "resources.arsc"}
-            required.update("assets/" + file.relative_to(ROOT / "web").as_posix()
-                            for file in (ROOT / "web").rglob("*") if file.is_file())
+            required.update(assets)
             if required - contents:
                 raise SystemExit("Incomplete APK: " + ", ".join(sorted(required - contents)))
+            damaged = z.testzip()
+            if damaged is not None:
+                raise SystemExit(f"Damaged APK entry: {damaged}")
+            for name, file in assets.items():
+                if z.read(name) != file.read_bytes():
+                    raise SystemExit(f"Packaged asset differs from source: {name}")
         artifact.replace(output)
     print(f"{output} ({output.stat().st_size:,} bytes)")
 

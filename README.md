@@ -8,7 +8,11 @@ OneSplit is an offline Android expense splitter. Record who paid and who partici
 
 ## 安装
 
-从 Releases 下载正式签名 APK 和同版本的 SHA256SUMS。核对校验值后在 Android 8.0 或更高版本的手机上打开 APK，按系统提示允许当前文件来源安装。使用较旧设备时，请将 Android 系统 WebView 更新至 105 或更高版本。在已保存账本的手机上升级时，直接安装同一签名的新版本。[下载 Android 1.0.0](https://github.com/wuxian987/OneSplit/releases/download/v1.0.0/OneSplit-1.0.0-release.apk) · [所有版本及校验文件](https://github.com/wuxian987/OneSplit/releases)
+[下载 Android 1.0.1](https://github.com/wuxian987/OneSplit/releases/download/v1.0.1/OneSplit-1.0.1-release.apk) · [更新说明和校验文件](https://github.com/wuxian987/OneSplit/releases/tag/v1.0.1) · [所有版本](https://github.com/wuxian987/OneSplit/releases)
+
+支持 Android 8.0 或更高版本。核对 SHA256SUMS 后打开 APK，按系统提示允许当前文件来源安装。较旧设备请将 Android 系统 WebView 更新至 105 或更高版本。
+
+从 1.0.0 升级时，建议先在「设置与备份」中导出全部备份，再打开新版 APK 覆盖安装。**请勿卸载旧版或清除应用数据**，否则可能丢失本机账本。
 
 ## 从一笔消费开始
 
@@ -20,7 +24,7 @@ OneSplit is an offline Android expense splitter. Record who paid and who partici
 
 - 活动单独保存，可改名、归档、继续记账和删除。成员支持批量添加、改名、常用名单、跨活动挑选和错选后移出。
 - 按日期、分类、付款人、分摊人和备注保存账单。分类图、个人垫付图、每日支出趋势及结算随账单更新。
-- 使用整数分计算。净余额非零人数不超过 16 时保证全局最少转账。更多成员时若能证明已达下界仍会显示最优，否则明确标注近似方案。[算法与边界](ALGORITHM.md)
+- 使用整数分计算。净余额非零人数不超过 16 时保证全局最少转账。当前源码还支持先将等额收付配对，剩余不超过 16 人时也能保证最少。无法证明最优时会明确提示。[算法与边界](ALGORITHM.md)
 - 可导出单个活动、全部活动及 CSV，恢复前预览，重复项自动识别。支持小程序本地 JSON 备份与原桌面 JSON 账单。清除应用数据或卸载前请先导出备份。
 - 通过 Android 系统选择器保存或分享文字、图片及活动文件，接收人可自行导入并继续记账。
 

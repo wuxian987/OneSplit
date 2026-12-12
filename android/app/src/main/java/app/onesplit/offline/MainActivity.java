@@ -29,6 +29,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
@@ -49,6 +51,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private FrameLayout safeArea;
     private Uri pendingExport;
+    private boolean restoredExport;
     private volatile String pendingImport;
     private boolean ready;
     private final java.util.ArrayList<String> deferred = new java.util.ArrayList<>();
@@ -85,8 +88,8 @@ public final class MainActivity extends Activity {
         if (state != null) {
             String saved = state.getString("pendingExport");
             pendingExport = saved == null ? null : Uri.parse(saved);
-            saving.set(pendingExport != null);
-            picking.set(state.getBoolean("picking"));
+            restoredExport = pendingExport != null;
+            saving.set(restoredExport);
         }
         safeArea = new FrameLayout(this);
         safeArea.addView(web, new FrameLayout.LayoutParams(
@@ -140,7 +143,6 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if (pendingExport != null) state.putString("pendingExport", pendingExport.toString());
-        state.putBoolean("picking", picking.get());
     }
 
     @Override public void onBackPressed() {
@@ -202,6 +204,14 @@ public final class MainActivity extends Activity {
     }
 
     private void fileResult(boolean ok, boolean cancelled, String message) {
+        // A recreated WebView has no promise waiting for the original save callback.
+        if (restoredExport) {
+            restoredExport = false;
+            saving.set(false);
+            if (!cancelled) nativeMessage(message);
+            return;
+        }
+        saving.set(false);
         dispatch("onesplit-file", "{\"ok\":" + ok + ",\"cancelled\":" + cancelled + ",\"message\":" + JSONObject.quote(message) + "}");
     }
 
@@ -223,11 +233,10 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public boolean copyText(String text) {
             if (text == null || text.length() > LedgerStore.MAX_BYTES) return false;
-            runOnUiThread(() -> {
-                try { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("一块分账", text)); }
-                catch (RuntimeException e) { nativeMessage("复制失败"); }
-            });
-            return true;
+            try {
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("一块分账", text));
+                return true;
+            } catch (RuntimeException e) { return false; }
         }
         @JavascriptInterface public boolean shareText(String text) {
             if (text == null || text.isEmpty() || text.length() > 250000) return false;
@@ -256,7 +265,8 @@ public final class MainActivity extends Activity {
                     save.addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, file.getName());
                     startActivityForResult(save, SAVE);
                 } catch (RuntimeException e) {
-                    pendingExport = null; saving.set(false); fileResult(false, false, "无法打开系统保存窗口");
+                    pendingExport = null;
+                    fileResult(false, false, "无法打开系统保存窗口");
                 }
             });
             return true;
@@ -292,30 +302,45 @@ public final class MainActivity extends Activity {
         catch (RuntimeException e) { nativeMessage("未找到能打开此内容的应用"); }
     }
 
+    private String readBackup(Uri selected) throws IOException {
+        try (InputStream src = getContentResolver().openInputStream(selected)) {
+            if (src == null) throw new IOException("Unreadable document");
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[65536];
+            int n;
+            while ((n = src.read(chunk)) != -1) {
+                if (buf.size() + n > MAX_IMPORT_BYTES) throw new IOException("Too large");
+                buf.write(chunk, 0, n);
+            }
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(buf.toByteArray())).toString();
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != PICK && request != SAVE) return;
         Uri selected = data == null ? null : data.getData();
         boolean cancelled = result != RESULT_OK || selected == null;
         if (request == PICK) {
+            // The picker can outlive the page that asked for it. Never restore a
+            // busy flag for an interrupted read, or later imports stay blocked.
+            if (!picking.get()) {
+                if (!cancelled) nativeMessage("页面已重新加载，请重新选择备份文件");
+                return;
+            }
             if (cancelled) { picking.set(false); dispatch("onesplit-import-cancel", "null"); return; }
             io.execute(() -> {
-                try (InputStream src = getContentResolver().openInputStream(selected)) {
-                    if (src == null) throw new IOException("Unreadable document");
-                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
-                    byte[] chunk = new byte[65536];
-                    int n;
-                    while ((n = src.read(chunk)) != -1) {
-                        if (buf.size() + n > MAX_IMPORT_BYTES) throw new IOException("Too large");
-                        buf.write(chunk, 0, n);
-                    }
-                    pendingImport = new String(buf.toByteArray(), StandardCharsets.UTF_8);
+                try {
+                    pendingImport = readBackup(selected);
                     // Keep each WebView bridge message small even for a multi-megabyte backup.
                     deliverScript("(function(){var parts=[],part,offset=0;try{"
                             + "while((part=OneSplitNative.readImportPart(offset))){parts.push(part);offset+=part.length;}"
                             + "window.dispatchEvent(new CustomEvent('onesplit-import',{detail:parts.join('')}));"
                             + "}finally{OneSplitNative.finishImport();}})()");
-                } catch (Exception e) {
+                } catch (CharacterCodingException e) {
+                    picking.set(false);
+                    dispatch("onesplit-import-error", JSONObject.quote("备份编码有误，请选择完整的 UTF-8 文件"));
+                } catch (IOException | RuntimeException e) {
                     picking.set(false);
                     dispatch("onesplit-import-error", JSONObject.quote("无法读取备份，文件须在 32 MiB 以内"));
                 }
@@ -323,7 +348,6 @@ public final class MainActivity extends Activity {
         } else {
             Uri outgoing = pendingExport;
             pendingExport = null;
-            saving.set(false);
             if (cancelled) { fileResult(false, true, ""); return; }
             io.execute(() -> {
                 try (InputStream src = new FileInputStream(ShareProvider.resolve(this, outgoing));

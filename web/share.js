@@ -46,14 +46,21 @@ export async function chooseBackup() {
   if (picking) throw new Error('请先完成当前文件选择');
   picking = true;
   try {
-    if (!native()) return await new Promise(resolve => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = '.json,application/json,text/plain';
-      input.oncancel = () => resolve(null);
-      input.onchange = () => resolve(input.files?.[0]?.text() ?? null);
-      input.click();
-    });
+    if (!native()) {
+      const file = await new Promise(resolve => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json,text/plain';
+        input.oncancel = () => resolve(null);
+        input.onchange = () => resolve(input.files?.[0] ?? null);
+        input.click();
+      });
+      if (!file) return null;
+      if (file.size > 32 * 1024 * 1024) throw new Error('备份文件须在 32 MiB 以内');
+      const bytes = await file.arrayBuffer();
+      try { return new TextDecoder('utf-8', {fatal:true}).decode(bytes); }
+      catch { throw new Error('备份编码有误，请选择完整的 UTF-8 文件'); }
+    }
     return await new Promise((resolve, reject) => {
       function finish(event) {
         for (const type of events) window.removeEventListener(type, finish);

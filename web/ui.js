@@ -1,4 +1,4 @@
-import { db, domain, calculate, projection, lines, uid, exportCSV } from './core/index.js'
+import { db, domain, calculate, projection, lines, uid, exportCSV, STORAGE_KEY } from './core/index.js'
 import { makePosters, copyText, shareText, saveFile, shareFile, chooseBackup } from './share.js'
 
 const mount = document.querySelector('#app')
@@ -9,6 +9,8 @@ let messageTimer
 let epoch = 0
 let route = {page:'home', depth:0}
 let settled = null
+let returnFilter
+const reportPages = new Set(['charts','settlement','preview'])
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -38,7 +40,7 @@ function field(name, input) {
 }
 const opt = (value, label, selected=false) => el('option', {value, selected}, label)
 const netText = net => net === 0 ? '已平账' : (net > 0 ? '应收 ' : '应付 ') + currency(Math.abs(net))
-const safeName = name => name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 50) || '活动'
+const safeName = name => name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') || '活动'
 function say(message) {
   clearTimeout(messageTimer)
   notice.textContent = message
@@ -66,6 +68,8 @@ function closeSheet() {
   if (!sheet.open) return
   if (sheet.close) sheet.close()
   else sheet.removeAttribute('open')
+  // A closed import dialog must not retain its backup through click handlers.
+  sheet.replaceChildren()
 }
 function dialog(name, body, actions=[], focus=null) {
   closeSheet()
@@ -124,6 +128,11 @@ function replace(page, extra={}) {
 window.addEventListener('popstate', e => {
   closeSheet()
   route = e.state?.oneSplit || {page:'home',depth:0}
+  if (route.page === 'home' && returnFilter) {
+    route.filter = returnFilter
+    history.replaceState({oneSplit:route}, '')
+    returnFilter = undefined
+  }
   redraw(true)
 })
 window.addEventListener('onesplit-back', e => { if (back()) e.preventDefault() })
@@ -142,11 +151,12 @@ function nav() {
 function createActivity() {
   editText('创建活动','活动名称','',40, value => {
     const a = db.create(value)
+    returnFilter = 'active'
     next('members',{id:a.id, created:true})
   })
 }
 function home() {
-  const all = db.list()
+  const all = db.summaries()
   const active = all.filter(a=>a.status==='active')
   const ended = all.filter(a=>a.status==='ended')
   const historyOnly = route.filter==='ended'
@@ -156,13 +166,14 @@ function home() {
   const switcher = div('switcher',view('active','进行中 · '+active.length),view('ended','历史活动 · '+ended.length))
   const entries = rows.map(a=>button([
     div('row',el('h2',{},a.title),el('span',{class:'status'},a.status==='ended'?'已结束':'进行中')),
-    div('row',hint(a.members.length+' 位成员 · '+a.bills.length+' 笔账单'),el('strong',{class:'num'},currency(total(a))))
+    div('row',hint(a.memberNames.length+' 位成员 · '+a.billCount+' 笔账单'),el('strong',{class:'num'},currency(a.total)))
   ],()=>next('activity',{id:a.id}),'entry card'))
   return [hero,switcher,entries.length ? div('list home-list',entries) :
     empty(historyOnly?'还没有历史活动':'还没有进行中的活动',historyOnly?'结束的活动会保存在这里，也可继续记账。':'创建一个活动，就能添加成员和记录第一笔消费。')]
 }
 function modify(a, op) {
   const result=db.apply(a.id, op, a.revision)
+  if (a.status !== result.status) returnFilter = result.status
   settled=null
   return result
 }
@@ -212,14 +223,14 @@ function batchSheet(a) {
   },'button primary')],text)
 }
 function historySheet(a) {
-  const sources=db.list().filter(v=>v.id!==a.id && v.members.length)
+  const sources=db.summaries().filter(v=>v.id!==a.id && v.memberNames.length)
   if(!sources.length){dialog('从其他活动选人',hint('其他活动有成员后，可以在这里选择。'));return}
   const source=el('select',{},sources.map(v=>opt(v.id,v.title)))
   const picks=div('choices')
   function update(){
     const existing=new Set(a.members.map(m=>m.name))
-    const available=sources.find(v=>v.id===source.value).members.filter(m=>!existing.has(m.name))
-    picks.replaceChildren(...(available.length?available.map(m=>checkChoice(m.name,m.name)): [hint('该活动的成员都已加入。')]))
+    const available=sources.find(v=>v.id===source.value).memberNames.filter(name=>!existing.has(name))
+    picks.replaceChildren(...(available.length?available.map(name=>checkChoice(name,name)): [hint('该活动的成员都已加入。')]))
   }
   source.addEventListener('change',update);update()
   dialog('从其他活动选人',div('form-grid',field('选择活动',source),picks),[button('加入所选成员',()=>{
@@ -368,8 +379,7 @@ function charts(a,r) {
 function method(r) {
   if(!r.optimal)return '非零净余额成员超过 16 人，本方案按收付金额匹配，可能存在转账次数更少的方案。'
   if(!r.transfers.length)return '所有成员均已平账，无需转账。'
-  const nonzero=r.rows.filter(p=>p.net!==0).length
-  return nonzero>16?'方案达到收付人数决定的转账次数下界，已确认全局最少。':'按整数分核算，已确认全局最少转账次数。'
+  return '按整数分核算，已确认全局最少转账次数。'
 }
 function settlement(a,r) {
   const head=[overview(a,r.personCount),tabs('settlement')]
@@ -379,6 +389,13 @@ function settlement(a,r) {
   const scope=el('select',{},opt('','全体成员'),a.members.map(m=>opt(m.id,m.name,m.id===person)))
   scope.addEventListener('change',()=>{route.person=scope.value;history.replaceState({oneSplit:route},'');redraw()})
   const sharedText=()=>lines(s).join('\n')
+  function shareActivity() {
+    const send = () => shareFile(safeName(a.title)+'.json','application/json',db.exportJSON(a.id))
+    if (!person) return send()
+    dialog('分享完整活动？', el('p', {}, '当前查看的是「'+s.person+'」的个人结算。活动文件包含所有成员、账单和备注。只发个人结算可选择「分享文字」或「预览结算长图」。'), [
+      button('分享完整活动', () => { closeSheet(); return send() }, 'button primary')
+    ])
+  }
   const participants=s.rows.map(p=>div('listline flex-start',div('push',el('h3',{},p.name),hint('垫付 '+currency(p.paid)+' · 应摊 '+currency(p.owed))),el('strong',{class:p.net>0?'positive':(p.net<0?'negative':'muted')},netText(p.net))))
   return [...head,card(field('结算范围',scope)),section('成员收支'),card(participants),
     section((person?'本人相关转账':(s.optimal?'最少转账':'优化转账方案'))+' · '+s.transfers.length+' 笔'),
@@ -388,7 +405,7 @@ function settlement(a,r) {
       button('复制结算文字',async()=>{if(await copyText(sharedText()))say('结算文字已复制')}),
       button('分享文字',()=>shareText(sharedText()))),
     group(button('重新计算',()=>{settled=null;return redraw()}),
-      button('分享活动文件',()=>shareFile(safeName(a.title)+'.json','application/json',db.exportJSON(a.id))))]
+      button('分享活动文件',shareActivity))]
 }
 function preview(a,r,images) {
   const pages=images.length
@@ -431,6 +448,7 @@ function confirmImport(text) {
     say('已导入 '+result.added+' 个活动，替换 '+result.replaced+' 个，跳过 '+result.skipped+' 个，新增常用成员 '+result.names+' 人')
   }
   const details=div('stack',el('p',{},'新增 '+p.add+' 个活动 · 完全相同 '+p.duplicates+' 个 · 冲突 '+conflicts+' 个 · 新增常用成员 '+p.names+' 人'),
+    p.omittedNames>0 && hint('常用成员最多保存 128 人，本次将跳过 '+p.omittedNames+' 个常用称呼。活动中的成员仍会保留。'),
     el('details', {open:p.activities.length<=4},el('summary',{class:'link'},'文件内活动 · '+p.activities.length),list),
     conflicts>0&&hint('存在同一活动的不同版本：'+p.conflicts.map(c=>c.title).join('、')),
     conflicts>0&&field('如何处理冲突',choices))
@@ -440,7 +458,7 @@ function confirmImport(text) {
   },'button primary')])
 }
 function settings() {
-  const all=db.list()
+  const all=db.summaries()
   const source=el('select',{},all.map(a=>opt(a.id,a.title,a.id===route.id)))
   const a=()=>db.get(source.value)
   const theme=el('select',{},['system','light','dark'].map((value,i)=>opt(value,['跟随系统','浅色','深色'][i],document.documentElement.dataset.theme===value)))
@@ -489,7 +507,7 @@ async function redraw(scroll=false) {
       if(route.page==='members')paint(members(a))
       else if(route.page==='bill')paint(billForm(a))
       else if(route.page==='activity')paint(activity(a))
-      else if(['charts','settlement','preview'].includes(route.page)){
+      else if(reportPages.has(route.page)){
         paint(hint(route.page==='preview'?'正在生成结算长图…':'正在核算账单…'))
         const parts=await drawReport(a,phase)
         if(parts)paint(parts)
@@ -503,6 +521,33 @@ async function redraw(scroll=false) {
   const currentTitle=main.querySelector('h1')?.textContent
   document.title=currentTitle?currentTitle+' · 一块分账':'一块分账'
 }
+function refreshLedger() {
+  if (!db.refreshIfChanged()) return
+  if (route.page === 'home' && !sheet.open) return redraw()
+  // Preserve unfinished forms and the current poster page on an unchanged ledger.
+  if (!reportPages.has(route.page)) return
+  try {
+    const current = db.get(route.id)
+    if (settled?.key === JSON.stringify(current)) return
+    if (route.person && !current.members.some(m => m.id === route.person)) {
+      say('该成员已移出活动，请重新选择结算范围。')
+      replace('activity',{id:route.id})
+      return
+    }
+    say('账单已更新，请核对最新结算。')
+  } catch {
+    // Let the normal page error state replace all stale share controls.
+    settled = null
+  }
+  closeSheet()
+  redraw()
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshLedger()
+})
+window.addEventListener('storage', event => {
+  if (event.key === STORAGE_KEY || event.key === null) refreshLedger()
+})
 try { setTheme(localStorage.getItem('onesplit.theme')||'system',false) } catch { setTheme('system',false) }
 const appearance=matchMedia('(prefers-color-scheme:dark)')
 appearance.addEventListener?.('change',()=>{

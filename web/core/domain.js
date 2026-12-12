@@ -3,6 +3,9 @@
 const CATEGORIES = ['餐饮', '交通', '购物', '住宿', '娱乐', '学习', '医疗', '其他']
 const MAX_MEMBERS = 64
 const MAX_BILLS = 400
+// Older imports could expand an ID, title or revision after the size check.
+// Allow reading those activities and reopening them to remove content.
+const RECOVERY_BYTES = 64
 // 400 bills at this limit still add up to an exact integer number of cents.
 const MAX_CENTS = 10 ** 13 - 1
 
@@ -29,6 +32,7 @@ function id(value) {
   return value
 }
 function cents(input) {
+  check(typeof input === 'string' || typeof input === 'number', '金额须为数字或十进制文本')
   const text = String(input).trim()
   check(/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text), '金额须为正数，最多两位小数')
   const [yuan, fraction = ''] = text.split('.')
@@ -77,7 +81,7 @@ function appendMember(a, m) {
 function billsForMember(activity, memberId) {
   return activity.bills.filter(b => b.payer === memberId || b.people.includes(memberId))
 }
-function fit(a) {
+function fit(a, metadataAllowance = 0) {
   const json=JSON.stringify(a)
   let bytes=0
   for(let i=0;i<json.length;i++){
@@ -87,7 +91,7 @@ function fit(a) {
     else if(code>=0xd800 && code<=0xdbff) {bytes+=4; i++}
     else bytes+=3
   }
-  check(bytes<=480000,'活动记录已达存储上限，请另建活动')
+  check(bytes<=480000+metadataAllowance,'活动记录已达存储上限，请减少账单内容或另建活动')
   return a
 }
 function apply(activity, op, expected) {
@@ -146,10 +150,10 @@ function apply(activity, op, expected) {
     default: throw new Error('未知操作')
   }
   a.revision++
-  return fit(a)
+  return fit(a, op.type === 'reopen' ? RECOVERY_BYTES : 0)
 }
 // Construct a detached, validated activity strictly from portable ledger fields.
-function validateSnapshot(input, key = input.id) {
+function validateSnapshot(input, key = input.id, metadataAllowance = 0) {
   const a = newActivity(key, input.title)
   check(Array.isArray(input.members) && input.members.length <= MAX_MEMBERS &&
     Array.isArray(input.bills) && input.bills.length <= MAX_BILLS, '活动数据规模无效')
@@ -165,6 +169,6 @@ function validateSnapshot(input, key = input.id) {
   a.status = input.status
   check(Number.isSafeInteger(input.revision) && input.revision>=0 && input.revision<=1e9,'账本版本无效')
   a.revision=input.revision
-  return fit(a)
+  return fit(a, metadataAllowance)
 }
-export { CATEGORIES, MAX_MEMBERS, MAX_BILLS, MAX_CENTS, check, label, id, cents, money, newActivity, member, bill, appendMember, billsForMember, apply, validateSnapshot, fit }
+export { CATEGORIES, MAX_MEMBERS, MAX_BILLS, MAX_CENTS, RECOVERY_BYTES, check, label, id, cents, money, newActivity, member, bill, appendMember, billsForMember, apply, validateSnapshot, fit }

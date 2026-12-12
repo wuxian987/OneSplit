@@ -50,7 +50,8 @@ try{
   await tap('导出全部备份');await page.waitForFunction(()=>window.calls.save.length===3)
   await signal('onesplit-file',{ok:true});await idle('导出全部备份')
   const people=Array.from({length:64},(_,i)=>({id:'p'+i,name:'队员'+String(i+1).padStart(2,'0'),kind:'manual'}))
-  const a={id:'poster-example',title:'团队长图校核',status:'active',revision:0,members:people,
+  people[0].name='队员01长称呼测试'
+  const a={id:'poster-example',title:'团队长图校核'.padEnd(40,'i'),status:'active',revision:0,members:people,
     bills:[{id:'one',date:'2026-05-01',cents:6400,payer:people[0].id,people:people.map(p=>p.id),category:'餐饮',note:''}]}
   const payload=JSON.stringify({format:'yikuai-ledger-backup',version:1,activities:[a],favorites:[]})
   await tap('从文件导入');await signal('onesplit-import',payload);await header('确认导入')
@@ -79,6 +80,39 @@ try{
   assert.ok(pages>=3)
   await tap('分享图片')
   await page.waitForFunction(()=>window.calls.share.some(r=>r.mime==='image/png'&&r.length>3000))
+  await tap('返回')
+  await page.getByLabel('结算范围').selectOption('p0')
+  const sharesBefore=await c(()=>window.calls.share.length)
+  await tap('分享活动文件')
+  await header('分享完整活动？')
+  await tap('取消')
+  assert.equal(await c(()=>window.calls.share.length),sharesBefore)
+  await tap('分享活动文件')
+  await tap('分享完整活动')
+  await page.waitForFunction(n=>window.calls.share.length===n+1,sharesBefore)
+  assert.equal(await c(()=>window.calls.share.at(-1).mime),'application/json')
+  await tap('预览结算长图')
+  for(const n of [1,2]){
+    if(n===2)await tap('下一张')
+    await tap('分享图片')
+    await idle('分享图片')
+    assert.ok((await c(()=>window.calls.share.at(-1).name)).endsWith('结算-'+n+'.png'))
+  }
+  await c(()=>document.dispatchEvent(new Event('visibilitychange')))
+  assert.match(await page.locator('.pager small').innerText(),/^2 \/ /)
+  await tap('返回')
+  await header('本人相关转账 · 63 笔')
+  await c(async()=>{
+    const {createDatabase}=await import('./core/storage.js')
+    const other=createDatabase()
+    const activity=other.get('poster-example')
+    const bill={...activity.bills[0],cents:12800}
+    other.apply(activity.id,{type:'editBill',bill},activity.revision)
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await tap('分享文字')
+  const updated=await c(()=>window.calls.text.at(-1))
+  assert.ok(updated.includes('活动总消费 ¥128.00') && updated.includes(people[0].name+'的结算'))
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({bridge:'simulated Android callback events on desktop Edge',pickerCancelRetry:true,saveCancelErrorRetry:true,duplicateRequestsSuppressed:true,staleImportIgnored:true,posterPages:pages,memberRowsVerified:64,transferRowsVerified:63,canvasTextWithinBitmap:true}))
 }finally{await browser?.close();await close()}

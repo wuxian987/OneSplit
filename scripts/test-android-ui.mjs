@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {debugEmulator} from './android-test-target.mjs'
 
 const {pkg,run,connect,disconnect,evaluate}=debugEmulator(process.argv[2])
-const title='UI-'+Date.now()
+const title='.UI-'+Date.now()
+const exportedName='_'+title.slice(1)+'.json'
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(read,description,timeout=16000){
   const start=Date.now()
@@ -102,7 +103,7 @@ try{
   await until(()=>app.test(focused()),'saved JSON')
   await button('从文件导入');await systemBack(documents)
   await button('从文件导入');await until(()=>documents.test(focused()),'JSON document open')
-  await nativeTap((text,desc)=>text===title+'.json'||desc===title+'.json','exported JSON in DocumentsUI')
+  await nativeTap((text,desc)=>text===exportedName||desc===exportedName,'exported JSON in DocumentsUI')
   await heading('确认导入');assert.ok(await evaluate(()=>document.querySelector('dialog').textContent.includes('完全相同 1 个')))
   await button('确认导入','dialog')
   await fill('外观','深色')

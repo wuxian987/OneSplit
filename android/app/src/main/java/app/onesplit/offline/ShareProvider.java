@@ -22,7 +22,9 @@ public final class ShareProvider extends ContentProvider {
 
     static File prepare(Context context, String requested) throws IOException {
         String name = requested == null ? "" : requested.replaceAll("[^\\p{L}\\p{N}_ .()（）-]", "_").trim();
-        if (name.isEmpty() || name.startsWith(".") || name.length() > 100) throw new IOException("Invalid filename");
+        // A valid activity title can begin with a dot. Keep exports visible to file pickers.
+        if (name.startsWith(".")) name = "_" + name.substring(1);
+        if (name.isEmpty() || name.length() > 100) throw new IOException("Invalid filename");
         File root = new File(context.getCacheDir(), "outgoing");
         File[] oldDirs = root.listFiles();
         long expiresBefore = System.currentTimeMillis() - 7L * 24 * 3600 * 1000;
